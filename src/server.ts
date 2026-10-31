@@ -5,9 +5,13 @@ import { env } from "./config/env";
 import * as repo from "./repositories/assetRepository";
 import * as poRepo from "./repositories/purchaseOrderRepository";
 import * as vendorRepo from "./repositories/vendorRepository";
+import * as storeRepo from "./repositories/storeRepository";
+import * as gatePassRepo from "./repositories/gatePassRepository";
 import assetRoutes from "./routes/assetRoutes";
 import purchaseOrderRoutes from "./routes/purchaseOrderRoutes";
 import vendorRoutes from "./routes/vendorRoutes";
+import storeRoutes from "./routes/storeRoutes";
+import gatePassRoutes from "./routes/gatePassRoutes";
 import authRoutes from "./routes/authRoutes";
 import { requireAuth } from "./middleware/auth";
 import { errorHandler, notFound } from "./middleware/errorHandler";
@@ -42,11 +46,14 @@ app.get("/api/health", async (_req, res) => {
     }
   };
 
-  const [database, poDatabase, vendorDatabase] = await Promise.all([
-    probe(repo.ping),
-    probe(poRepo.ping),
-    probe(vendorRepo.ping),
-  ]);
+  const [database, poDatabase, vendorDatabase, storeDatabase, gatePassDatabase] =
+    await Promise.all([
+      probe(repo.ping),
+      probe(poRepo.ping),
+      probe(vendorRepo.ping),
+      probe(storeRepo.ping),
+      probe(gatePassRepo.ping),
+    ]);
 
   res.json({
     success: true,
@@ -56,10 +63,14 @@ app.get("/api/health", async (_req, res) => {
     table: env.aws.table,
     poTable: env.aws.poTable,
     vendorTable: env.aws.vendorTable,
+    storeItemTable: env.aws.storeItemTable,
+    gatePassTable: env.aws.gatePassTable,
     region: env.aws.region,
     database,
     poDatabase,
     vendorDatabase,
+    storeDatabase,
+    gatePassDatabase,
   });
 });
 
@@ -70,6 +81,8 @@ app.use("/api/auth", authRoutes);
 app.use("/api/assets", requireAuth, assetRoutes);
 app.use("/api/purchase-orders", requireAuth, purchaseOrderRoutes);
 app.use("/api/vendors", requireAuth, vendorRoutes);
+app.use("/api/store", requireAuth, storeRoutes);
+app.use("/api/gate-passes", requireAuth, gatePassRoutes);
 
 app.use(notFound);
 app.use(errorHandler);
@@ -124,6 +137,32 @@ async function start(): Promise<void> {
     if (e.name === "ResourceNotFoundException") {
       console.error(
         `[ddb] hint: create a table named "${env.aws.vendorTable}" with partition key "id" (String), or set DYNAMODB_VENDOR_TABLE`
+      );
+    }
+  }
+
+  try {
+    await storeRepo.ping();
+    console.log(`[ddb] table "${env.aws.storeItemTable}" reachable`);
+  } catch (err) {
+    const e = err as { name?: string; message?: string };
+    console.error(`[ddb] store table unreachable: ${e.name} - ${e.message}`);
+    if (e.name === "ResourceNotFoundException") {
+      console.error(
+        `[ddb] hint: create "${env.aws.storeItemTable}" with partition key "entity" (String) and sort key "itemCode" (String), and "${env.aws.stockMovementTable}" with partition key "entity" (String) and sort key "id" (String)`
+      );
+    }
+  }
+
+  try {
+    await gatePassRepo.ping();
+    console.log(`[ddb] table "${env.aws.gatePassTable}" reachable`);
+  } catch (err) {
+    const e = err as { name?: string; message?: string };
+    console.error(`[ddb] gate pass table unreachable: ${e.name} - ${e.message}`);
+    if (e.name === "ResourceNotFoundException") {
+      console.error(
+        `[ddb] hint: create "${env.aws.gatePassTable}" with partition key "entity" (String) and sort key "passNumber" (String), or set DYNAMODB_GATE_PASS_TABLE`
       );
     }
   }

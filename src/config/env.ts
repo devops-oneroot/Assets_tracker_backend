@@ -48,6 +48,20 @@ export const env = {
     vendorTable:
       process.env.DYNAMODB_VENDOR_TABLE?.trim() ||
       `${required("DYNAMODB_TABLE")}-vendors`,
+    // The store: what is stocked, and every receipt, issue and adjustment
+    // against it. Movements are their own table rather than a list on the
+    // item - a fast-moving kitchen line sees a thousand movements a year and
+    // would outgrow DynamoDB's 400KB item limit in a couple of seasons.
+    storeItemTable:
+      process.env.DYNAMODB_STORE_ITEM_TABLE?.trim() ||
+      `${required("DYNAMODB_TABLE")}-store-items`,
+    stockMovementTable:
+      process.env.DYNAMODB_STOCK_MOVEMENT_TABLE?.trim() ||
+      `${required("DYNAMODB_TABLE")}-stock-movements`,
+    // The gate book: what crossed the property line, and what is still out.
+    gatePassTable:
+      process.env.DYNAMODB_GATE_PASS_TABLE?.trim() ||
+      `${required("DYNAMODB_TABLE")}-gate-passes`,
   },
   clientOrigins,
   crossSite,
