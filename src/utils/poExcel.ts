@@ -37,7 +37,15 @@ const ORDER_COLUMNS: ColumnSpec[] = [
   { header: "Sub Total", width: 14, value: (p) => p.totals.subTotal, format: MONEY_FMT },
   { header: "Discount", width: 13, value: (p) => p.totals.discount, format: MONEY_FMT },
   { header: "Taxable Amount", width: 15, value: (p) => p.totals.taxableAmount, format: MONEY_FMT },
-  { header: "GST %", width: 8, value: (p) => p.gstPercent },
+  {
+    header: "GST %",
+    width: 10,
+    // Lines can carry different rates, so this lists every rate the order uses.
+    value: (p) =>
+      p.totals.taxBreakdown.length
+        ? p.totals.taxBreakdown.map((s) => s.rate).join(", ")
+        : p.gstPercent,
+  },
   { header: "GST Amount", width: 14, value: (p) => p.totals.gstAmount, format: MONEY_FMT },
   { header: "Grand Total", width: 15, value: (p) => p.totals.grandTotal, format: MONEY_FMT },
   { header: "Attachments", width: 12, value: (p) => p.attachments.length },
@@ -59,6 +67,8 @@ const ITEM_COLUMNS: { header: string; width: number; format?: string }[] = [
   { header: "Unit", width: 9 },
   { header: "Price", width: 14, format: MONEY_FMT },
   { header: "Amount", width: 15, format: MONEY_FMT },
+  { header: "GST %", width: 8 },
+  { header: "GST Amount", width: 14, format: MONEY_FMT },
 ];
 
 function styleHeader(sheet: ExcelJS.Worksheet): void {
@@ -132,6 +142,8 @@ export async function buildPurchaseOrderWorkbook(
         item.unit,
         item.price,
         item.amount,
+        item.gstPercent,
+        item.gstAmount,
       ]);
       lineCount += 1;
     }

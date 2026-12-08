@@ -60,6 +60,11 @@ export interface PoItemDoc {
   quantity: number;
   unit: string;
   price: number;
+  /**
+   * This line's own GST rate, e.g. 5, 18, or 0 for an exempt item. Orders saved
+   * before rates were per line have none stored, and read the order's rate.
+   */
+  gstPercent: number;
 }
 
 export interface SupplierDoc extends PartyDoc {
@@ -184,6 +189,10 @@ export interface PurchaseOrderRaw {
 
   /** Flat discount off the line total, in rupees. */
   discount: number;
+  /**
+   * The default rate new lines start with. Each line carries its own rate, which
+   * is what the tax is actually charged at.
+   */
   gstPercent: number;
   gstMode: GstMode | string;
 
@@ -213,6 +222,9 @@ const num = (v: unknown): number => {
   return Number.isFinite(n) ? n : 0;
 };
 const round2 = (n: number): number => Math.round(n * 100) / 100;
+/** True for a stored value, including 0. An absent or blank one is false. */
+export const hasValue = (v: unknown): boolean =>
+  v !== undefined && v !== null && !(typeof v === "string" && v.trim() === "");
 
 function asFile(value: unknown): StoredFileDoc | null {
   if (!value || typeof value !== "object") return null;
@@ -260,6 +272,7 @@ function asArray(value: unknown): Record<string, unknown>[] {
  */
 export function normalizePurchaseOrder(raw: Record<string, unknown>): PurchaseOrderRaw {
   const sup = (raw.supplier ?? {}) as Record<string, unknown>;
+  const orderRate = num(raw.gstPercent);
 
   return {
     entity: str(raw.entity).toUpperCase(),
@@ -283,19 +296,23 @@ export function normalizePurchaseOrder(raw: Record<string, unknown>): PurchaseOr
     project: str(raw.project),
     purchasingGroup: str(raw.purchasingGroup),
 
-    items: asArray(raw.items).map((i) => ({
-      _id: str(i._id) || newId(),
-      kind: asKind(i),
-      name: str(i.name),
-      description: str(i.description),
-      hsnCode: str(i.hsnCode),
-      quantity: num(i.quantity),
-      unit: str(i.unit),
-      price: num(i.price),
-    })),
+    items: asArray(raw.items).map((i) => {
+      const kind = asKind(i);
+      return {
+        _id: str(i._id) || newId(),
+        kind,
+        name: str(i.name),
+        description: str(i.description),
+        hsnCode: str(i.hsnCode),
+        quantity: num(i.quantity),
+        unit: str(i.unit),
+        price: num(i.price),
+        gstPercent: kind === "heading" ? 0 : hasValue(i.gstPercent) ? num(i.gstPercent) : orderRate,
+      };
+    }),
 
     discount: num(raw.discount),
-    gstPercent: num(raw.gstPercent),
+    gstPercent: orderRate,
     gstMode: (GST_MODES as readonly string[]).includes(str(raw.gstMode))
       ? str(raw.gstMode)
       : "GST",
@@ -388,10 +405,79 @@ export interface PoTotals {
   igstAmount: number;
   grandTotal: number;
   itemCount: number;
+  /** The tax summed per rate, lowest rate first, for the totals ladder. */
+  taxBreakdown: TaxSlab[];
+}
+
+/** Everything charged at one GST rate. */
+export interface TaxSlab {
+  rate: number;
+  taxableAmount: number;
+  gstAmount: number;
+  cgstAmount: number;
+  sgstAmount: number;
+  igstAmount: number;
+}
+
+/** One line's tax. Every field is 0 for a heading. */
+export interface LineTax {
+  /** The line amount after its share of the discount. */
+  taxableAmount: number;
+  gstAmount: number;
+  /** Half the tax each, outside IGST. */
+  cgstAmount: number;
+  sgstAmount: number;
+  igstAmount: number;
 }
 
 export const lineAmount = (item: PoItemDoc): number =>
   item.kind === "heading" ? 0 : round2(item.quantity * item.price);
+
+/**
+ * Works out the tax on every line, in the order's own item order.
+ *
+ * The flat discount is shared across priced lines in proportion to their amount,
+ * so lines at different rates each lose their fair part of it; the last line
+ * takes up the rounding so the shares sum to the discount exactly.
+ *
+ * Tax is rounded per line, as invoices print it. Under CGST+SGST each half is
+ * rounded on its own, so the two halves are always equal.
+ */
+export function computeLineTaxes(po: PurchaseOrderRaw): LineTax[] {
+  const amounts = po.items.map(lineAmount);
+  const subTotal = round2(amounts.reduce((s, a) => s + a, 0));
+  const discount = round2(Math.min(Math.max(0, po.discount), subTotal));
+
+  const lastPriced = amounts.reduce((last, a, i) => (a !== 0 ? i : last), -1);
+  let discountLeft = discount;
+
+  return po.items.map((item, i) => {
+    const amount = amounts[i] ?? 0;
+    if (item.kind === "heading" || amount === 0) {
+      return { taxableAmount: 0, gstAmount: 0, cgstAmount: 0, sgstAmount: 0, igstAmount: 0 };
+    }
+
+    const share =
+      i === lastPriced ? discountLeft : round2(subTotal ? (discount * amount) / subTotal : 0);
+    discountLeft = round2(discountLeft - share);
+    const taxableAmount = round2(amount - share);
+    const rate = item.gstPercent;
+
+    if (po.gstMode === "IGST") {
+      const igst = round2((taxableAmount * rate) / 100);
+      return { taxableAmount, gstAmount: igst, cgstAmount: 0, sgstAmount: 0, igstAmount: igst };
+    }
+
+    const half = round2((taxableAmount * rate) / 200);
+    return {
+      taxableAmount,
+      gstAmount: round2(half * 2),
+      cgstAmount: half,
+      sgstAmount: half,
+      igstAmount: 0,
+    };
+  });
+}
 
 /**
  * Recomputes every figure on the order from the lines up.
@@ -407,20 +493,65 @@ export function computeTotals(po: PurchaseOrderRaw): PoTotals {
   // A discount can never take the order below zero.
   const discount = round2(Math.min(Math.max(0, po.discount), subTotal));
   const taxableAmount = round2(subTotal - discount);
-  const gstAmount = round2((taxableAmount * po.gstPercent) / 100);
-  const half = round2(gstAmount / 2);
+
+  const lines = computeLineTaxes(po);
+  const slabs = new Map<number, TaxSlab>();
+  po.items.forEach((item, i) => {
+    if (item.kind === "heading") return;
+    const line = lines[i]!;
+    const slab = slabs.get(item.gstPercent) ?? {
+      rate: item.gstPercent,
+      taxableAmount: 0,
+      gstAmount: 0,
+      cgstAmount: 0,
+      sgstAmount: 0,
+      igstAmount: 0,
+    };
+    slab.taxableAmount = round2(slab.taxableAmount + line.taxableAmount);
+    slab.gstAmount = round2(slab.gstAmount + line.gstAmount);
+    slab.cgstAmount = round2(slab.cgstAmount + line.cgstAmount);
+    slab.sgstAmount = round2(slab.sgstAmount + line.sgstAmount);
+    slab.igstAmount = round2(slab.igstAmount + line.igstAmount);
+    slabs.set(item.gstPercent, slab);
+  });
+  const taxBreakdown = [...slabs.values()].sort((a, b) => a.rate - b.rate);
+
+  // When every line shares one rate - every order saved before rates were per
+  // line, and most since - the tax is worked out once on the order total, as it
+  // always was, so a reprinted order matches the copy already sent to the paisa.
+  // Per-line rounding is only used when the rates actually differ.
+  if (taxBreakdown.length === 1) {
+    const rate = taxBreakdown[0]!.rate;
+    const whole = round2((taxableAmount * rate) / 100);
+    const half = round2(whole / 2);
+    const igst = po.gstMode === "IGST";
+    taxBreakdown[0] = {
+      rate,
+      taxableAmount,
+      gstAmount: whole,
+      cgstAmount: igst ? 0 : half,
+      // The second half absorbs any rounding so the two always sum to the tax.
+      sgstAmount: igst ? 0 : round2(whole - half),
+      igstAmount: igst ? whole : 0,
+    };
+  }
+
+  const sum = (pick: (s: TaxSlab) => number) =>
+    round2(taxBreakdown.reduce((total, s) => total + pick(s), 0));
+  const gstAmount = sum((s) => s.gstAmount);
+  const split = po.gstMode === "CGST+SGST";
 
   return {
     subTotal,
     discount,
     taxableAmount,
     gstAmount,
-    cgstAmount: po.gstMode === "CGST+SGST" ? half : 0,
-    // The second half absorbs any rounding so the two always sum to gstAmount.
-    sgstAmount: po.gstMode === "CGST+SGST" ? round2(gstAmount - half) : 0,
-    igstAmount: po.gstMode === "IGST" ? gstAmount : 0,
+    cgstAmount: split ? sum((s) => s.cgstAmount) : 0,
+    sgstAmount: split ? sum((s) => s.sgstAmount) : 0,
+    igstAmount: sum((s) => s.igstAmount),
     grandTotal: round2(taxableAmount + gstAmount),
     itemCount: priced.length,
+    taxBreakdown,
   };
 }
 
@@ -515,7 +646,7 @@ export function parseId(id: string): { entity: string; poNumber: string } {
   };
 }
 
-export type PoItemApi = PoItemDoc & { label: string; amount: number };
+export type PoItemApi = PoItemDoc & LineTax & { label: string; amount: number };
 
 export type PaymentAdviceApi = PaymentAdviceDoc & { totals: PaymentAdviceTotals };
 
@@ -531,6 +662,7 @@ export type PurchaseOrderApi = PurchaseOrderRaw & {
 export function toApi(po: PurchaseOrderRaw): PurchaseOrderApi {
   const id = makeId(po.entity, po.poNumber);
   const labels = itemLabels(po.items);
+  const lineTaxes = computeLineTaxes(po);
 
   return {
     ...po,
@@ -539,6 +671,7 @@ export function toApi(po: PurchaseOrderRaw): PurchaseOrderApi {
     totals: computeTotals(po),
     items: po.items.map((item, i) => ({
       ...item,
+      ...lineTaxes[i]!,
       label: labels[i] ?? String(i + 1),
       amount: lineAmount(item),
     })),

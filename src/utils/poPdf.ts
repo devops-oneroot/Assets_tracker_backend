@@ -39,6 +39,22 @@ const COLS = {
 
 /** Printed size of the company logo in the letterhead, in points. */
 const LOGO_SIZE = 46;
+/** How tall a wide wordmark logo prints, and the most width it may take. */
+const WORDMARK_H = 22;
+const WORDMARK_MAX_W = 130;
+
+/**
+ * The printed size of a logo: a square-ish mark fills the LOGO_SIZE square, a
+ * wide wordmark keeps its proportions at WORDMARK_H tall so its text stays
+ * readable. The size comes from the PNG header; anything unreadable is square.
+ */
+function logoBox(logo: Buffer): { w: number; h: number; wide: boolean } {
+  const isPng = logo.length > 24 && logo.readUInt32BE(12) === 0x49484452; // "IHDR"
+  const ratio = isPng ? logo.readUInt32BE(16) / Math.max(1, logo.readUInt32BE(20)) : 1;
+  if (ratio < 1.6) return { w: LOGO_SIZE, h: LOGO_SIZE, wide: false };
+  const w = Math.min(WORDMARK_MAX_W, WORDMARK_H * ratio);
+  return { w, h: w / ratio, wide: true };
+}
 
 /**
  * Where the company logos live: backend/assets/logos/<ENTITY>.png.
@@ -195,25 +211,31 @@ export async function buildPurchaseOrderPdf(po: PurchaseOrderApi): Promise<Buffe
   const titleBlockW = width - buyerBlockW;
   const titleX = left + buyerBlockW;
 
-  const buyerTextX = logo ? left + LOGO_SIZE + 10 : left;
-  const buyerTextW = buyerBlockW - (logo ? LOGO_SIZE + 10 : 0);
+  // A square mark sits beside the buyer's name; a wide wordmark sits above it.
+  const mark = logo ? logoBox(logo) : null;
+  const side = mark && !mark.wide ? mark.w + 10 : 0;
+  const above = mark?.wide ? mark.h + 6 : 0;
+
+  const buyerTextX = left + side;
+  const buyerTextW = buyerBlockW - side;
 
   const buyerBlockH =
+    above +
     measure(buyerName, buyerTextW, { bold: true, size: 12 }) +
     (po.buyer.address ? measure(po.buyer.address, buyerTextW, { size: 7.5 }) + 2 : 0) +
     (po.buyer.gstNumber ? measure(`GSTIN: ${po.buyer.gstNumber}`, buyerTextW, { size: 7.5 }) + 2 : 0);
 
-  const bandH = Math.max(logo ? LOGO_SIZE : 0, buyerBlockH, 30);
+  const bandH = Math.max(mark && !mark.wide ? mark.h : 0, buyerBlockH, 30);
 
-  if (logo) {
+  if (logo && mark) {
     try {
-      doc.image(logo, left, y, { fit: [LOGO_SIZE, LOGO_SIZE], align: "center", valign: "center" });
+      doc.image(logo, left, y, { fit: [mark.w, mark.h], valign: "center" });
     } catch {
       // A corrupt image is treated the same as no image.
     }
   }
 
-  let by = y;
+  let by = y + above;
   cellText(buyerName, buyerTextX, by, buyerTextW, { bold: true, size: 12, pad: 0 });
   by += measure(buyerName, buyerTextW, { bold: true, size: 12, pad: 0 }) + 2;
   if (po.buyer.address) {
@@ -393,7 +415,6 @@ export async function buildPurchaseOrderPdf(po: PurchaseOrderApi): Promise<Buffe
   drawGridHead();
 
   const MIN_ROW = 16;
-  const taxLabel = `${po.gstPercent}%`;
 
   for (const item of po.items) {
     const heading = item.kind === "heading";
@@ -440,7 +461,7 @@ export async function buildPurchaseOrderPdf(po: PurchaseOrderApi): Promise<Buffe
       cellText(amount(item.quantity), x.qty, y + 4, w.qty, { align: "center" });
       cellText(item.unit || DASH, x.uom, y + 4, w.uom, { align: "center" });
       cellText(amount(item.price), x.netPrice, y + 4, w.netPrice, { align: "right" });
-      cellText(taxLabel, x.tax, y + 4, w.tax, { align: "center" });
+      cellText(`${item.gstPercent}%`, x.tax, y + 4, w.tax, { align: "center" });
       cellText(amount(item.amount), x.netValue, y + 4, w.netValue, { align: "right" });
     }
 
@@ -472,13 +493,21 @@ export async function buildPurchaseOrderPdf(po: PurchaseOrderApi): Promise<Buffe
   }
   totalRow("Subtotal / Net PO Value", amount(t.taxableAmount));
 
-  if (po.gstMode === "CGST+SGST") {
-    totalRow(`CGST @${po.gstPercent / 2}%`, amount(t.cgstAmount));
-    totalRow(`SGST @${po.gstPercent / 2}%`, amount(t.sgstAmount));
-  } else if (po.gstMode === "IGST") {
-    totalRow(`IGST @${po.gstPercent}%`, amount(t.igstAmount));
-  } else {
-    totalRow(`GST @${po.gstPercent}%`, amount(t.gstAmount));
+  // One tax line per rate in use. A 0% rate prints nothing unless every line is
+  // exempt, when it says so once rather than leaving the tax out silently.
+  const taxed = t.taxBreakdown.filter((s) => s.rate !== 0);
+  const slabs = taxed.length ? taxed : t.taxBreakdown.slice(0, 1);
+  if (!slabs.length) slabs.push({ rate: po.gstPercent, taxableAmount: 0, gstAmount: 0, cgstAmount: 0, sgstAmount: 0, igstAmount: 0 });
+
+  for (const s of slabs) {
+    if (po.gstMode === "CGST+SGST") {
+      totalRow(`CGST @${s.rate / 2}%`, amount(s.cgstAmount));
+      totalRow(`SGST @${s.rate / 2}%`, amount(s.sgstAmount));
+    } else if (po.gstMode === "IGST") {
+      totalRow(`IGST @${s.rate}%`, amount(s.igstAmount));
+    } else {
+      totalRow(`GST @${s.rate}%`, amount(s.gstAmount));
+    }
   }
 
   totalRow("TOTAL PO VALUE", amount(t.grandTotal), true);

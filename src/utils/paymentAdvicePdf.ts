@@ -27,6 +27,22 @@ const SHADE = "#e8e8e8";
 const MARGIN = 32;
 const DASH = "";
 const LOGO_SIZE = 44;
+/** How tall a wide wordmark logo prints, and the most width it may take. */
+const WORDMARK_H = 22;
+const WORDMARK_MAX_W = 130;
+
+/**
+ * The printed size of a logo: a square-ish mark fills the LOGO_SIZE square, a
+ * wide wordmark keeps its proportions at WORDMARK_H tall so its text stays
+ * readable. The size comes from the PNG header; anything unreadable is square.
+ */
+function logoBox(logo: Buffer): { w: number; h: number } {
+  const isPng = logo.length > 24 && logo.readUInt32BE(12) === 0x49484452; // "IHDR"
+  const ratio = isPng ? logo.readUInt32BE(16) / Math.max(1, logo.readUInt32BE(20)) : 1;
+  if (ratio < 1.6) return { w: LOGO_SIZE, h: LOGO_SIZE };
+  const w = Math.min(WORDMARK_MAX_W, WORDMARK_H * ratio);
+  return { w, h: w / ratio };
+}
 
 function logoPath(entity: string): string | null {
   const file = `${entity.toUpperCase()}.png`;
@@ -146,12 +162,13 @@ export async function buildPaymentAdvicePdf(
 
   const logo = loadLogo(po.entity);
   const buyerName = (po.buyer.name || po.entity).toUpperCase();
-  const headTextW = width - (logo ? LOGO_SIZE + 12 : 0);
+  const mark = logo ? logoBox(logo) : null;
+  const headTextW = width - (mark ? mark.w + 12 : 0);
 
   const headH = Math.max(
     measure(buyerName, headTextW, { bold: true, size: 11 }) +
       (po.buyer.address ? measure(po.buyer.address, headTextW, { size: 7.5 }) + 2 : 0),
-    logo ? LOGO_SIZE : 0,
+    mark ? mark.h + 8 : 0,
     26
   );
 
@@ -166,10 +183,10 @@ export async function buildPaymentAdvicePdf(
       { size: 7.5 }
     );
   }
-  if (logo) {
+  if (logo && mark) {
     try {
-      doc.image(logo, right - LOGO_SIZE - 6, y + (headH - LOGO_SIZE) / 2, {
-        fit: [LOGO_SIZE, LOGO_SIZE],
+      doc.image(logo, right - mark.w - 6, y + (headH - mark.h) / 2, {
+        fit: [mark.w, mark.h],
         align: "center",
         valign: "center",
       });

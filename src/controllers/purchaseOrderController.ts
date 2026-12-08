@@ -4,6 +4,7 @@ import {
   PO_ITEM_KINDS,
   PO_STATUSES,
   computeTotals,
+  hasValue,
   newId,
   normalizePaymentAdvice,
   normalizePurchaseOrder,
@@ -140,6 +141,9 @@ function buildItems(body: Record<string, unknown>): PoItemDoc[] {
     throw new ApiError(400, `A purchase order can hold at most ${MAX_ITEMS} lines`);
   }
 
+  // A line sent without its own rate (an older client) takes the order's.
+  const orderRate = toNumber(body.gstPercent);
+
   return rows.map((row) => {
     const raw = trim(row.kind);
     const kind: PoItemKind = (PO_ITEM_KINDS as readonly string[]).includes(raw)
@@ -157,6 +161,7 @@ function buildItems(body: Record<string, unknown>): PoItemDoc[] {
       quantity: heading ? 0 : toNumber(row.quantity),
       unit: heading ? "" : trim(row.unit),
       price: heading ? 0 : toNumber(row.price),
+      gstPercent: heading ? 0 : hasValue(row.gstPercent) ? toNumber(row.gstPercent) : orderRate,
     };
   });
 }
