@@ -9,6 +9,7 @@
     "typecheck": "tsc --noEmit -p tsconfig.json",
     "backfill:vendors": "tsx scripts/backfillVendorsFromPurchaseOrders.ts",
     "setup:indents": "tsx scripts/createIndentTable.ts",
+    "setup:grns": "tsx scripts/createGrnTable.ts",
     "postinstall": "npm run build"
   },
   "keywords": [],
