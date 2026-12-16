@@ -229,6 +229,7 @@ function assertRequired(
   payload: {
     entity: string;
     poNumber: string;
+    vendorCode: string;
     supplier: { name: string; contactPerson: string; phone: string };
     items: PoItemDoc[];
   },
@@ -237,6 +238,7 @@ function assertRequired(
   if (!payload.poNumber) throw new ApiError(400, "PO number is required");
   if (!payload.entity) throw new ApiError(400, "Entity is required (ENP or GCC)");
   if (!payload.supplier.name) throw new ApiError(400, "Supplier name is required");
+  if (opts.strict && !payload.vendorCode) throw new ApiError(400, "Vendor code is required");
   if (opts.strict && !payload.supplier.contactPerson) {
     throw new ApiError(400, "Supplier contact person is required");
   }
