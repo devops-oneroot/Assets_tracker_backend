@@ -211,6 +211,7 @@ export async function buildIndentPdf(indent: IndentApi): Promise<Buffer> {
     ["Indent No.", indent.indentNumber || DASH, "Date", printDate(indent.date)],
     ["Company", indent.entity || DASH, "Status", indent.status.toUpperCase()],
     ["Department", indent.department || DASH, "Requested By", indent.requestedBy || DASH],
+    ["Approved By", indent.approvedBy || DASH, "No. of Items", String(indent.items.length)],
   ];
   const colW = width / 2;
   const labelW = colW * 0.36;
@@ -338,24 +339,32 @@ export async function buildIndentPdf(indent: IndentApi): Promise<Buffer> {
 
   /* ---------------- Signatures ---------------- */
 
-  if (y + SIGN_H + 14 > bottom) {
+  const signW = width / 3;
+  // Printed names under each heading; a long name wraps, and the box grows to
+  // fit it rather than running into the signature line.
+  const signNames = [indent.requestedBy, indent.approvedBy, ""].map((n) =>
+    n ? `Name: ${n}` : "Name:"
+  );
+  const nameH = Math.max(...signNames.map((n) => measure(n, signW, { size: 8 })));
+  const signH = Math.max(SIGN_H, 18 + 10 + nameH + 30);
+
+  if (y + signH + 14 > bottom) {
     doc.addPage();
     y = MARGIN + STRIP_H;
   }
   caption("AUTHORISATION");
-  const signW = width / 3;
-  box(left, y, width, SIGN_H);
+  box(left, y, width, signH);
   doc.rect(left + 1, y + 1, width - 2, 16).fill(SHADE);
   rule(left, y + 18, right, y + 18, 0.5);
   ["REQUESTED BY", "APPROVED BY", "RECEIVED BY (STORE)"].forEach((t, i) => {
     const x = left + signW * i;
-    if (i > 0) rule(x, y, x, y + SIGN_H, 0.5);
+    if (i > 0) rule(x, y, x, y + signH, 0.5);
     cellText(t, x, y + 5, signW, { bold: true, size: 8 });
-    cellText(i === 0 && indent.requestedBy ? `Name: ${indent.requestedBy}` : "Name:", x, y + 28, signW, {
+    cellText(signNames[i]!, x, y + 28, signW, {
       size: 8,
-      color: i === 0 && indent.requestedBy ? INK : MUTED,
+      color: signNames[i] === "Name:" ? MUTED : INK,
     });
-    cellText("Signature / Date:", x, y + 48, signW, { size: 8, color: MUTED });
+    cellText("Signature / Date:", x, y + signH - 20, signW, { size: 8, color: MUTED });
   });
 
   /* ---------------- Running header / footer ---------------- */
