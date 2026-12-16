@@ -31,18 +31,21 @@ function buildPayload(body: Record<string, unknown>) {
 }
 
 /**
- * Category is `strict`-only, so only *adding* a new vendor requires picking
- * or typing one - a vendor saved before this field existed (or created
+ * Category and vendor code are `strict`-only, so only *adding* a new vendor
+ * requires them - a vendor saved before these rules existed (or created
  * automatically from a PO's Supplier section) can still be edited without
- * being forced to categorise itself first.
+ * being forced to backfill them first.
  */
 function assertRequired(
-  payload: { name: string; category: string },
+  payload: { name: string; category: string; vendorCode: string },
   opts: { strict?: boolean } = {}
 ): void {
   if (!payload.name) throw new ApiError(400, "Vendor name is required");
   if (opts.strict && !payload.category) {
     throw new ApiError(400, "Pick or type a category for this vendor");
+  }
+  if (opts.strict && !payload.vendorCode) {
+    throw new ApiError(400, "Vendor code is required");
   }
 }
 
