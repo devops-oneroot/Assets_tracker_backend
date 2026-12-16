@@ -55,10 +55,13 @@ function buildPayload(body: Record<string, unknown>) {
     status: (INDENT_STATUSES as readonly string[]).includes(status) ? status : "Draft",
     department: trim(body.department),
     requestedBy: trim(body.requestedBy),
+    // Absent means "not sent" - an update then keeps what is stored.
+    approvedBy: body.approvedBy === undefined ? undefined : trim(body.approvedBy),
     items: buildItems(body.items),
     notes: trim(body.notes),
   };
 }
+
 
 /**
  * The item rows, sent as a JSON array of { name, quantity, unitPrice }.
@@ -176,7 +179,14 @@ async function loadFiltered(query: Record<string, string | undefined>): Promise<
     if (!Number.isNaN(from) && (t === undefined || t < from)) return false;
     if (!Number.isNaN(to) && (t === undefined || t > to)) return false;
     if (needle) {
-      const hay = [p.indentNumber, ...p.items.map((i) => i.name), p.notes, p.department, p.requestedBy]
+      const hay = [
+        p.indentNumber,
+        ...p.items.map((i) => i.name),
+        p.notes,
+        p.department,
+        p.requestedBy,
+        p.approvedBy,
+      ]
         .join(" ")
         .toLowerCase();
       if (!hay.includes(needle)) return false;
@@ -251,6 +261,7 @@ export async function getIndentOptions(_req: Request, res: Response): Promise<vo
     data: {
       departments: distinct((p) => p.department),
       requesters: distinct((p) => p.requestedBy),
+      approvers: sorted(["Bharath", ...all.map((p) => p.approvedBy)]),
       items: sorted(all.flatMap((p) => p.items.map((i) => i.name))),
     },
   });
@@ -368,6 +379,7 @@ export async function updateIndent(req: Request, res: Response): Promise<void> {
 
   const indent = normalizeIndent({
     ...payload,
+    approvedBy: payload.approvedBy ?? existing.approvedBy,
     id: existing.id,
     indentNumber,
     photo,

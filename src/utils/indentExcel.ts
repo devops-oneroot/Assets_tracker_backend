@@ -18,6 +18,7 @@ const COLUMNS: ColumnSpec[] = [
   { header: "Status", width: 12, value: (p) => p.status },
   { header: "Department", width: 18, value: (p) => p.department },
   { header: "Requested By", width: 20, value: (p) => p.requestedBy },
+  { header: "Approved By", width: 24, value: (p) => p.approvedBy },
   { header: "Items", width: 40, value: (p) => p.items.map((i) => i.name).join(", ") },
   { header: "Item Count", width: 11, value: (p) => p.items.length },
   { header: "Amount", width: 15, value: (p) => p.amount, format: MONEY_FMT },

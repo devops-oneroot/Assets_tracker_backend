@@ -36,6 +36,8 @@ export interface IndentRaw {
 
   department: string;
   requestedBy: string;
+  /** Who signs off the indent. The form starts with "Bharath". */
+  approvedBy: string;
 
   items: IndentItem[];
   /** Sum of the item amounts, stored so totals never re-derive it differently. */
@@ -113,6 +115,7 @@ export function normalizeIndent(raw: Record<string, unknown>): IndentRaw {
 
     department: str(raw.department),
     requestedBy: str(raw.requestedBy),
+    approvedBy: str(raw.approvedBy).trim(),
 
     items,
     amount: round2(items.reduce((sum, i) => sum + i.amount, 0)),
