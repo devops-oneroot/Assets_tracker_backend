@@ -53,4 +53,10 @@ export const poUpload = upload.fields([{ name: "attachment", maxCount: MAX_DOCS 
 /** The single PDF "Import from PDF" reads a vendor quotation or an old PO from. */
 export const pdfExtractUpload = upload.single("pdf");
 
+/** An indent: one photo of the item, plus attachments (signed copy, bills). */
+export const indentUpload = upload.fields([
+  { name: "photo", maxCount: 1 },
+  { name: "attachment", maxCount: MAX_DOCS },
+]);
+
 export type UploadedFiles = Record<string, Express.Multer.File[] | undefined>;
