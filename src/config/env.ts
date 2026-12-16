@@ -62,6 +62,10 @@ export const env = {
     gatePassTable:
       process.env.DYNAMODB_GATE_PASS_TABLE?.trim() ||
       `${required("DYNAMODB_TABLE")}-gate-passes`,
+    // The indent register: small everyday buys with a photo each. Defaults
+    // to a fixed name rather than a sibling of DYNAMODB_TABLE, so local and the
+    // deployed API find the same table without an extra env var to set.
+    indentTable: process.env.DYNAMODB_INDENT_TABLE?.trim() || "Indents",
   },
   clientOrigins,
   crossSite,

@@ -12,6 +12,8 @@ import purchaseOrderRoutes from "./routes/purchaseOrderRoutes";
 import vendorRoutes from "./routes/vendorRoutes";
 import storeRoutes from "./routes/storeRoutes";
 import gatePassRoutes from "./routes/gatePassRoutes";
+import * as indentRepo from "./repositories/indentRepository";
+import indentRoutes from "./routes/indentRoutes";
 import authRoutes from "./routes/authRoutes";
 import { requireAuth } from "./middleware/auth";
 import { errorHandler, notFound } from "./middleware/errorHandler";
@@ -46,14 +48,21 @@ app.get("/api/health", async (_req, res) => {
     }
   };
 
-  const [database, poDatabase, vendorDatabase, storeDatabase, gatePassDatabase] =
-    await Promise.all([
-      probe(repo.ping),
-      probe(poRepo.ping),
-      probe(vendorRepo.ping),
-      probe(storeRepo.ping),
-      probe(gatePassRepo.ping),
-    ]);
+  const [
+    database,
+    poDatabase,
+    vendorDatabase,
+    storeDatabase,
+    gatePassDatabase,
+    indentDatabase,
+  ] = await Promise.all([
+    probe(repo.ping),
+    probe(poRepo.ping),
+    probe(vendorRepo.ping),
+    probe(storeRepo.ping),
+    probe(gatePassRepo.ping),
+    probe(indentRepo.ping),
+  ]);
 
   res.json({
     success: true,
@@ -65,12 +74,14 @@ app.get("/api/health", async (_req, res) => {
     vendorTable: env.aws.vendorTable,
     storeItemTable: env.aws.storeItemTable,
     gatePassTable: env.aws.gatePassTable,
+    indentTable: env.aws.indentTable,
     region: env.aws.region,
     database,
     poDatabase,
     vendorDatabase,
     storeDatabase,
     gatePassDatabase,
+    indentDatabase,
   });
 });
 
@@ -83,6 +94,7 @@ app.use("/api/purchase-orders", requireAuth, purchaseOrderRoutes);
 app.use("/api/vendors", requireAuth, vendorRoutes);
 app.use("/api/store", requireAuth, storeRoutes);
 app.use("/api/gate-passes", requireAuth, gatePassRoutes);
+app.use("/api/indents", requireAuth, indentRoutes);
 
 app.use(notFound);
 app.use(errorHandler);
@@ -163,6 +175,19 @@ async function start(): Promise<void> {
     if (e.name === "ResourceNotFoundException") {
       console.error(
         `[ddb] hint: create "${env.aws.gatePassTable}" with partition key "entity" (String) and sort key "passNumber" (String), or set DYNAMODB_GATE_PASS_TABLE`
+      );
+    }
+  }
+
+  try {
+    await indentRepo.ping();
+    console.log(`[ddb] table "${env.aws.indentTable}" reachable`);
+  } catch (err) {
+    const e = err as { name?: string; message?: string };
+    console.error(`[ddb] indent table unreachable: ${e.name} - ${e.message}`);
+    if (e.name === "ResourceNotFoundException") {
+      console.error(
+        `[ddb] hint: create "${env.aws.indentTable}" with partition key "id" (String), or set DYNAMODB_INDENT_TABLE`
       );
     }
   }
