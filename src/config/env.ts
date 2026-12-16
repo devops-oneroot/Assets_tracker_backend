@@ -66,6 +66,8 @@ export const env = {
     // to a fixed name rather than a sibling of DYNAMODB_TABLE, so local and the
     // deployed API find the same table without an extra env var to set.
     indentTable: process.env.DYNAMODB_INDENT_TABLE?.trim() || "Indents",
+    // Goods receipt notes: what arrived against each purchase order.
+    grnTable: process.env.DYNAMODB_GRN_TABLE?.trim() || "GoodsReceipts",
   },
   clientOrigins,
   crossSite,

@@ -14,6 +14,8 @@ import storeRoutes from "./routes/storeRoutes";
 import gatePassRoutes from "./routes/gatePassRoutes";
 import * as indentRepo from "./repositories/indentRepository";
 import indentRoutes from "./routes/indentRoutes";
+import * as grnRepo from "./repositories/grnRepository";
+import grnRoutes from "./routes/grnRoutes";
 import authRoutes from "./routes/authRoutes";
 import { requireAuth } from "./middleware/auth";
 import { errorHandler, notFound } from "./middleware/errorHandler";
@@ -55,6 +57,7 @@ app.get("/api/health", async (_req, res) => {
     storeDatabase,
     gatePassDatabase,
     indentDatabase,
+    grnDatabase,
   ] = await Promise.all([
     probe(repo.ping),
     probe(poRepo.ping),
@@ -62,6 +65,7 @@ app.get("/api/health", async (_req, res) => {
     probe(storeRepo.ping),
     probe(gatePassRepo.ping),
     probe(indentRepo.ping),
+    probe(grnRepo.ping),
   ]);
 
   res.json({
@@ -75,6 +79,7 @@ app.get("/api/health", async (_req, res) => {
     storeItemTable: env.aws.storeItemTable,
     gatePassTable: env.aws.gatePassTable,
     indentTable: env.aws.indentTable,
+    grnTable: env.aws.grnTable,
     region: env.aws.region,
     database,
     poDatabase,
@@ -82,6 +87,7 @@ app.get("/api/health", async (_req, res) => {
     storeDatabase,
     gatePassDatabase,
     indentDatabase,
+    grnDatabase,
   });
 });
 
@@ -95,6 +101,7 @@ app.use("/api/vendors", requireAuth, vendorRoutes);
 app.use("/api/store", requireAuth, storeRoutes);
 app.use("/api/gate-passes", requireAuth, gatePassRoutes);
 app.use("/api/indents", requireAuth, indentRoutes);
+app.use("/api/grns", requireAuth, grnRoutes);
 
 app.use(notFound);
 app.use(errorHandler);
@@ -188,6 +195,19 @@ async function start(): Promise<void> {
     if (e.name === "ResourceNotFoundException") {
       console.error(
         `[ddb] hint: create "${env.aws.indentTable}" with partition key "id" (String), or set DYNAMODB_INDENT_TABLE`
+      );
+    }
+  }
+
+  try {
+    await grnRepo.ping();
+    console.log(`[ddb] table "${env.aws.grnTable}" reachable`);
+  } catch (err) {
+    const e = err as { name?: string; message?: string };
+    console.error(`[ddb] GRN table unreachable: ${e.name} - ${e.message}`);
+    if (e.name === "ResourceNotFoundException") {
+      console.error(
+        `[ddb] hint: create "${env.aws.grnTable}" with partition key "id" (String) - run npm run setup:grns - or set DYNAMODB_GRN_TABLE`
       );
     }
   }
