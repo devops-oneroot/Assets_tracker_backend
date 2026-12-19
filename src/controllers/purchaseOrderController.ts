@@ -405,6 +405,8 @@ export async function createPurchaseOrder(req: Request, res: Response): Promise<
   const now = new Date();
   const po = normalizePurchaseOrder({
     ...payload,
+    // Every order raised from here on prints a whole-rupee total.
+    roundTotal: true,
     attachments: attachments.list,
     createdAt: now,
     updatedAt: now,
@@ -451,6 +453,8 @@ export async function updatePurchaseOrder(req: Request, res: Response): Promise<
 
   const po = normalizePurchaseOrder({
     ...payload,
+    // Kept as created: an older order stays exact, a newer one stays rounded.
+    roundTotal: existing.roundTotal,
     attachments: attachments.list,
     // The edit form knows nothing about payment advices, so they have to be
     // carried over explicitly - rebuilding from the payload alone would drop

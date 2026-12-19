@@ -195,6 +195,12 @@ export interface PurchaseOrderRaw {
    */
   gstPercent: number;
   gstMode: GstMode | string;
+  /**
+   * Rounds the grand total to the nearest rupee (115.4 -> 115, 115.5 -> 116).
+   * Set on every order created from this change on; older orders keep their
+   * exact total so a reprint matches the copy already sent.
+   */
+  roundTotal: boolean;
 
   status: PoStatus | string;
   expectedDate: Date | null;
@@ -316,6 +322,7 @@ export function normalizePurchaseOrder(raw: Record<string, unknown>): PurchaseOr
     gstMode: (GST_MODES as readonly string[]).includes(str(raw.gstMode))
       ? str(raw.gstMode)
       : "GST",
+    roundTotal: raw.roundTotal === true || raw.roundTotal === "true",
 
     status: (PO_STATUSES as readonly string[]).includes(str(raw.status))
       ? str(raw.status)
@@ -403,6 +410,8 @@ export interface PoTotals {
   cgstAmount: number;
   sgstAmount: number;
   igstAmount: number;
+  /** What rounding to the nearest rupee added (+) or took off (-). 0 when not rounded. */
+  roundOff: number;
   grandTotal: number;
   itemCount: number;
   /** The tax summed per rate, lowest rate first, for the totals ladder. */
@@ -541,6 +550,10 @@ export function computeTotals(po: PurchaseOrderRaw): PoTotals {
   const gstAmount = sum((s) => s.gstAmount);
   const split = po.gstMode === "CGST+SGST";
 
+  const exact = round2(taxableAmount + gstAmount);
+  // Half a rupee rounds up: 115.4 -> 115, 115.5 -> 116.
+  const grandTotal = po.roundTotal ? Math.round(exact) : exact;
+
   return {
     subTotal,
     discount,
@@ -549,7 +562,8 @@ export function computeTotals(po: PurchaseOrderRaw): PoTotals {
     cgstAmount: split ? sum((s) => s.cgstAmount) : 0,
     sgstAmount: split ? sum((s) => s.sgstAmount) : 0,
     igstAmount: sum((s) => s.igstAmount),
-    grandTotal: round2(taxableAmount + gstAmount),
+    roundOff: round2(grandTotal - exact),
+    grandTotal,
     itemCount: priced.length,
     taxBreakdown,
   };

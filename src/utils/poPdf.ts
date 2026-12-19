@@ -510,6 +510,10 @@ export async function buildPurchaseOrderPdf(po: PurchaseOrderApi): Promise<Buffe
     }
   }
 
+  if (t.roundOff) {
+    totalRow("Round Off", `${t.roundOff > 0 ? "+" : "-"}${amount(Math.abs(t.roundOff))}`);
+  }
+
   totalRow("TOTAL PO VALUE", amount(t.grandTotal), true);
 
   /* ---------------- Amount in words ---------------- */
