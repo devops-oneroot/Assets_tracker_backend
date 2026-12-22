@@ -19,6 +19,14 @@ const clientOrigins = (process.env.CLIENT_ORIGIN ?? "http://localhost:3000")
   .filter(Boolean);
 
 /**
+ * Frontends that are always allowed, whatever CLIENT_ORIGIN says, so they work
+ * without waiting on an env change in the host dashboard.
+ */
+const extraOrigins = ["https://assets-tracker-brown.vercel.app"];
+
+const corsOrigins = Array.from(new Set([...clientOrigins, ...extraOrigins]));
+
+/**
  * True when the browser will be on a different site from this API — the frontend
  * is served over https from another domain (Vercel) while the API is elsewhere
  * (Render). A SameSite=Lax cookie is silently dropped on such requests, so the
@@ -70,6 +78,7 @@ export const env = {
     grnTable: process.env.DYNAMODB_GRN_TABLE?.trim() || "GoodsReceipts",
   },
   clientOrigins,
+  corsOrigins,
   crossSite,
   auth: {
     password: required("APP_PASSWORD"),

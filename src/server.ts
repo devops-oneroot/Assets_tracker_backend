@@ -29,7 +29,7 @@ app.set("trust proxy", 1);
 
 app.use(
   cors({
-    origin: env.clientOrigins,
+    origin: env.corsOrigins,
     credentials: true,
   })
 );
