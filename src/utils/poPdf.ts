@@ -10,8 +10,8 @@ import type { PurchaseOrderApi } from "../models/PurchaseOrder";
  * Reproduces a formal procurement-document layout: a running header/footer
  * strip on every page, a letterhead, a purchasing-document info table, a
  * three-way vendor/ship-to/bill-to address table, a bordered item grid with a
- * per-line tax column, the totals ladder, terms, and a two-party
- * release/acceptance signature block.
+ * per-line tax column, the totals ladder, terms, and an approval /
+ * vendor acceptance block.
  */
 
 const INK = "#000000";
@@ -288,12 +288,19 @@ export async function buildPurchaseOrderPdf(po: PurchaseOrderApi): Promise<Buffe
       measure(v2, infoValueW, { size: 7.8 }) + 8
     )
   );
-  const infoH = infoRowH.reduce((a, b) => a + b, 0);
+  const pairedH = infoRowH.reduce((a, b) => a + b, 0);
+
+  // Make By closes the table on a row of its own, its value running full width.
+  // Orders saved before the field existed fall back to who requested them.
+  const makeBy = po.madeBy || po.requestedBy || DASH;
+  const makeByW = width - infoLabelW;
+  const makeByH = Math.max(INFO_ROW, measure(makeBy, makeByW, { size: 7.8 }) + 8);
+  const infoH = pairedH + makeByH;
 
   box(left, y, width, infoH);
-  rule(left + infoColW, y, left + infoColW, y + infoH, 0.5);
+  rule(left + infoColW, y, left + infoColW, y + pairedH, 0.5);
   rule(left + infoLabelW, y, left + infoLabelW, y + infoH, 0.5);
-  rule(left + infoColW + infoLabelW, y, left + infoColW + infoLabelW, y + infoH, 0.5);
+  rule(left + infoColW + infoLabelW, y, left + infoColW + infoLabelW, y + pairedH, 0.5);
 
   let infoY = y;
   infoRows.forEach(([l1, v1, l2, v2], i) => {
@@ -305,6 +312,9 @@ export async function buildPurchaseOrderPdf(po: PurchaseOrderApi): Promise<Buffe
     cellText(v2, left + infoColW + infoLabelW, infoY + 4, infoValueW, { size: 7.8 });
     infoY += h;
   });
+  rule(left, infoY, right, infoY, 0.5);
+  cellText("Make By", left, infoY + 4, infoLabelW, { bold: true, size: 7.8 });
+  cellText(makeBy, left + infoLabelW, infoY + 4, makeByW, { size: 7.8 });
 
   y += infoH + 10;
 
@@ -560,52 +570,61 @@ export async function buildPurchaseOrderPdf(po: PurchaseOrderApi): Promise<Buffe
 
   /* ---------------- Release / acceptance ---------------- */
 
-  const HEAD_ROW = 18;
-  const signH = HEAD_ROW + 46;
-  if (y + signH + 14 > bottom) {
+  // The approval is filled in from the order; the vendor's column is left blank
+  // to be completed on acceptance.
+  const signCols = [
+    {
+      title: "APPROVED BY",
+      name: po.approvedBy || DASH,
+      date: printDate(po.approvedDate),
+    },
+    {
+      title: `ACCEPTED — FOR ${po.supplier.name || "SUPPLIER"}`,
+      name: "",
+      date: "",
+    },
+  ];
+  const signColW = width / signCols.length;
+
+  // Long company or person names wrap, so both rows grow to fit the tallest.
+  const headRow = Math.max(
+    18,
+    ...signCols.map((c) => measure(c.title, signColW, { bold: true, size: 8 }) + 9)
+  );
+  const nameRow = Math.max(
+    18,
+    ...signCols.map((c) => measure(`Name: ${c.name}`, signColW, { size: 8 }) + 8)
+  );
+  const signH = headRow + 10 + nameRow + 18;
+  if (y + signH + 28 > bottom) {
     newPage();
   }
 
   sectionCaption("RELEASE / ACCEPTANCE");
 
-  const signColW = width / 2;
+  doc.rect(left + 1, y + 1, width - 2, headRow - 2).fill(SHADE);
   box(left, y, width, signH);
-  rule(left + signColW, y, left + signColW, y + signH);
+  rule(left, y + headRow, right, y + headRow, 0.5);
 
-  rule(left, y + HEAD_ROW, right, y + HEAD_ROW, 0.5);
-  doc.rect(left + 1, y + 1, width - 2, HEAD_ROW - 2).fill(SHADE);
-  cellText(`FOR ${po.buyer.name || po.entity}`, left, y + 5, signColW, { bold: true, size: 8 });
-  cellText(`ACCEPTED — FOR ${po.supplier.name || "SUPPLIER"}`, left + signColW, y + 5, signColW, {
-    bold: true,
-    size: 8,
+  signCols.forEach((c, i) => {
+    const cx = left + signColW * i;
+    if (i > 0) rule(cx, y, cx, y + signH);
+    cellText(c.title, cx, y + 5, signColW, { bold: true, size: 8 });
+    cellText(`Name: ${c.name}`, cx, y + headRow + 10, signColW, { size: 8 });
+    cellText(`Date: ${c.date}`, cx, y + headRow + 10 + nameRow, signColW, { size: 8 });
   });
 
-  // The left side is auto-generated rather than wet-signed: who raised it and
-  // when this copy was printed. The right side leaves Name/Date blank for the
-  // vendor to fill in, with how the acceptance was actually obtained noted
-  // underneath the box.
-  const approvalNote = po.approvedBy
-    ? `Approved by ${po.approvedBy} via email confirmation`
-    : "Approved by email confirmation";
+  y += signH + 6;
 
-  let sy = y + HEAD_ROW + 10;
-  cellText(`Name: ${po.requestedBy || DASH}`, left, sy, signColW, { size: 8 });
-  cellText("Name:", left + signColW, sy, signColW, { size: 8, color: MUTED });
-  sy += 18;
-  cellText(`Date: ${printDate(new Date())}`, left, sy, signColW, {
-    size: 8,
-    color: MUTED,
-  });
-  cellText("Date:", left + signColW, sy, signColW, { size: 8, color: MUTED });
-
-  y += signH + 10;
-
-  cellText(approvalNote, left + signColW, y, signColW, {
-    italic: true,
-    size: 7.5,
-    color: MUTED,
-    pad: 0,
-  });
+  cellText(
+    po.approvedBy
+      ? `Approved by ${po.approvedBy} via email confirmation`
+      : "Approved by email confirmation",
+    left,
+    y,
+    width,
+    { italic: true, size: 7.5, color: MUTED, pad: 0, align: "right" }
+  );
 
   /* ---------------- Running header / footer strip ---------------- */
 

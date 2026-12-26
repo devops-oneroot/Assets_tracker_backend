@@ -211,7 +211,9 @@ function buildPayload(body: Record<string, unknown>) {
     expectedDate: toDate(body.expectedDate),
     department: trim(body.department),
     requestedBy: trim(body.requestedBy),
+    madeBy: trim(body.madeBy),
     approvedBy: trim(body.approvedBy),
+    approvedDate: toDate(body.approvedDate),
     terms: parseJSON<string[]>(body.terms, [])
       .map((t) => String(t ?? "").trim())
       .filter(Boolean),
@@ -220,7 +222,7 @@ function buildPayload(body: Record<string, unknown>) {
 }
 
 /**
- * The contact person, phone and per-line HSN/SAC checks are `strict`-only, so
+ * The contact person, phone, made by/approval and per-line HSN/SAC checks are `strict`-only, so
  * only *creating* a new order enforces them — an older order saved before this
  * rule existed can still be edited and re-saved without being forced to
  * backfill data that didn't used to be asked for.
@@ -231,6 +233,9 @@ function assertRequired(
     poNumber: string;
     vendorCode: string;
     supplier: { name: string; contactPerson: string; phone: string };
+    madeBy: string;
+    approvedBy: string;
+    approvedDate: Date | null;
     items: PoItemDoc[];
   },
   opts: { strict?: boolean } = {}
@@ -245,6 +250,9 @@ function assertRequired(
   if (opts.strict && !payload.supplier.phone) {
     throw new ApiError(400, "Supplier phone number is required");
   }
+  if (opts.strict && !payload.madeBy) throw new ApiError(400, "Make by is required");
+  if (opts.strict && !payload.approvedBy) throw new ApiError(400, "Approved by is required");
+  if (opts.strict && !payload.approvedDate) throw new ApiError(400, "Approved date is required");
   if (!payload.items.some((i) => i.kind !== "heading")) {
     throw new ApiError(400, "Add at least one priced line to the order");
   }
