@@ -200,7 +200,10 @@ export interface PurchaseOrderRaw {
   expectedDate: Date | null;
   department: string;
   requestedBy: string;
+  /** Who prepared the order. Blank on orders saved before this was asked for. */
+  madeBy: string;
   approvedBy: string;
+  approvedDate: Date | null;
 
   /** Numbered terms printed under the grid. */
   terms: string[];
@@ -323,7 +326,9 @@ export function normalizePurchaseOrder(raw: Record<string, unknown>): PurchaseOr
     expectedDate: asDate(raw.expectedDate),
     department: str(raw.department),
     requestedBy: str(raw.requestedBy),
+    madeBy: str(raw.madeBy),
     approvedBy: str(raw.approvedBy),
+    approvedDate: asDate(raw.approvedDate),
 
     terms: Array.isArray(raw.terms) ? raw.terms.map(str).filter(Boolean) : [],
     notes: str(raw.notes),
@@ -607,6 +612,7 @@ export function buildSearchText(po: PurchaseOrderRaw): string {
     po.purchasingGroup,
     po.department,
     po.requestedBy,
+    po.madeBy,
     po.approvedBy,
     ...po.items.map((i) => `${i.name} ${i.description}`),
   ]

@@ -1,3 +1,4 @@
+import os from "os";
 import express from "express";
 import cors from "cors";
 import cookieParser from "cookie-parser";
@@ -106,6 +107,14 @@ app.use("/api/grns", requireAuth, grnRoutes);
 app.use(notFound);
 app.use(errorHandler);
 
+/** This machine's IPv4 addresses, for opening the API from another device. */
+function networkUrls(port: number): string[] {
+  return Object.values(os.networkInterfaces())
+    .flatMap((list) => list ?? [])
+    .filter((a) => a.family === "IPv4" && !a.internal && !a.address.startsWith("169.254."))
+    .map((a) => `http://${a.address}:${port}`);
+}
+
 /**
  * DynamoDB needs no connection to hold open, so the server just listens. The
  * first read verifies credentials; a bad key or missing table surfaces per
@@ -113,7 +122,8 @@ app.use(errorHandler);
  */
 async function start(): Promise<void> {
   app.listen(env.port, () => {
-    console.log(`[api] listening on http://localhost:${env.port}`);
+    console.log(`[api] Local:   http://localhost:${env.port}`);
+    for (const url of networkUrls(env.port)) console.log(`[api] Network: ${url}`);
     console.log(`[ddb] table "${env.aws.table}" in ${env.aws.region}`);
   });
 
